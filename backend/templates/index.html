@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Master Control Panel</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <!-- LEVEL 1: Import Socket.IO and Chart.js -->
+  <script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg-color: #050505;
+      --panel-bg: rgba(20, 20, 20, 0.7);
+      --border-color: rgba(50, 255, 100, 0.2);
+      --neon-green: #39ff14;
+      --alert-red: #ff3333;
+      --text-main: #f0f0f0;
+      --text-muted: #888;
+    }
+
+    body { 
+        background-color: var(--bg-color); 
+        color: var(--text-main); 
+        font-family: 'Outfit', sans-serif;
+        margin: 0;
+        padding: 0;
+        background-image: 
+          radial-gradient(circle at 15% 50%, rgba(20, 100, 20, 0.08), transparent 25%),
+          radial-gradient(circle at 85% 30%, rgba(20, 80, 20, 0.08), transparent 25%);
+        min-height: 100vh;
+    }
+
+    #container { 
+        max-width: 1200px;
+        margin: 4rem auto; 
+        padding: 0 2rem;
+    }
+
+    h1 {
+        font-weight: 800;
+        letter-spacing: -1px;
+        font-size: 2.5rem;
+        text-transform: uppercase;
+        margin-bottom: 2rem;
+        display: flex;
+        align-items: center;
+        gap: 15px;
+    }
+
+    h1 span {
+        color: var(--neon-green);
+        text-shadow: 0 0 15px rgba(57, 255, 20, 0.5);
+    }
+
+    .main-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2rem;
+        margin-bottom: 2rem;
+    }
+
+    .panel {
+        background: var(--panel-bg);
+        border: 1px solid var(--border-color);
+        border-radius: 16px;
+        padding: 2rem;
+        backdrop-filter: blur(10px);
+        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+        transition: transform 0.3s ease, border-color 0.3s ease;
+    }
+
+    h3 {
+        margin-top: 0;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 2px;
+        font-size: 0.9rem;
+        border-bottom: 1px solid rgba(255,255,255,0.1);
+        padding-bottom: 1rem;
+        margin-bottom: 1.5rem;
+        display: flex;
+        justify-content: space-between;
+    }
+
+    #stats {
+        font-family: 'JetBrains Mono', monospace;
+        color: var(--neon-green);
+        font-size: 1.2rem;
+        margin-bottom: 1.5rem;
+        display: inline-block;
+        padding: 8px 16px;
+        background: rgba(57, 255, 20, 0.1);
+        border-radius: 8px;
+        border: 1px solid rgba(57,255,20,0.2);
+    }
+
+    #data-feed {
+        max-height: 400px;
+        overflow-y: auto;
+        padding-right: 10px;
+    }
+    
+    /* Custom Scrollbar */
+    #data-feed::-webkit-scrollbar { width: 5px; }
+    #data-feed::-webkit-scrollbar-track { background: transparent; }
+    #data-feed::-webkit-scrollbar-thumb { background: rgba(57, 255, 20, 0.3); border-radius: 5px; }
+
+    .scan-item { 
+        padding: 12px; 
+        margin-bottom: 8px;
+        background: rgba(0,0,0,0.5);
+        border-radius: 8px;
+        border-left: 3px solid var(--neon-green);
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.85rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        animation: slideIn 0.3s ease-out forwards;
+    }
+
+    .scan-item .ssid { color: white; font-weight: bold; }
+    .scan-item .rssi { color: var(--neon-green); background: rgba(57,255,20,0.1); padding: 4px 8px; border-radius: 4px; }
+
+    #heatmap-container {
+        border-radius: 12px;
+        overflow: hidden;
+        border: 1px solid rgba(255,255,255,0.05);
+        height: 250px !important;
+        max-height: 250px !important;
+        width: 100%;
+        background: black;
+        position: relative;
+        display: block;
+    }
+    
+    #liveRadarChart {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100% !important;
+        height: 100% !important;
+    }
+    
+    .radar-ping {
+        width: 10px; height: 10px; background: var(--text-muted);
+        border-radius: 50%; display: inline-block;
+        box-shadow: 0 0 0px var(--text-muted);
+    }
+    
+    .radar-ping.active {
+        background: var(--neon-green);
+        animation: pulse 1s ease-out;
+    }
+
+    /* LEVEL 3: Alert System UI */
+    #alerts-panel {
+        display: none;
+        border-color: rgba(255, 50, 50, 0.4);
+    }
+    .alert-item {
+        color: var(--alert-red);
+        background: rgba(255, 50, 50, 0.1);
+        padding: 10px; margin-bottom: 10px;
+        border-radius: 8px; border-left: 3px solid var(--alert-red);
+        font-family: 'JetBrains Mono', monospace; font-size: 0.9rem;
+        animation: slideIn 0.3s ease-out forwards;
+    }
+
+    @keyframes pulse {
+        0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(57, 255, 20, 0.7); }
+        70% { transform: scale(1); box-shadow: 0 0 0 15px rgba(57, 255, 20, 0); }
+        100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(57, 255, 20, 0); }
+    }
+
+    @keyframes slideIn {
+        from { opacity: 0; transform: translateX(-10px); }
+        to { opacity: 1; transform: translateX(0); }
+    }
+  </style>
+</head>
+<body>
+
+<div id="container">
+  <h1><span>⚡</span> COMMAND CENTER</h1>
+  
+  <div class="panel" id="prediction-panel" style="margin-bottom: 2rem; border-color: var(--border-color); text-align: center;">
+    <h3 style="justify-content: center; color: var(--text-main); margin-bottom: 1rem; border-bottom: none;">🎯 ZONAL PREDICTION</h3>
+    <div id="zonal-prediction" style="font-size: 2.5rem; font-family: 'JetBrains Mono', monospace; font-weight: bold; color: var(--text-muted); transition: color 0.3s ease;">
+      WAITING FOR SYSTEM BOOT
+    </div>
+  </div>
+  
+  <div class="main-grid">
+    <div class="panel">
+      <h3><span>Live Intercepts</span><div id="status-dot" class="radar-ping"></div></h3>
+      <div id="stats">Awaiting uplink...</div>
+      <div id="data-feed"></div>
+    </div>
+
+    <div class="panel">
+      <h3>Target Heatmap Analysis</h3>
+      <div id="current-signal" style="font-size: 3rem; text-align: center; color: var(--neon-green); font-family: 'JetBrains Mono', monospace; font-weight: bold; text-shadow: 0 0 15px rgba(57, 255, 20, 0.4); margin-bottom: 0.5rem; transition: color 0.3s ease;">
+        -- dBm
+      </div>
+      <div id="signal-quality" style="text-align: center; font-size: 1.2rem; font-family: 'Outfit'; font-weight: bold; letter-spacing: 2px; margin-bottom: 2rem; color: #555;">
+        [ AWAITING TARGET ]
+      </div>
+      <div id="heatmap-container">
+          <canvas id="liveRadarChart"></canvas>
+      </div>
+    </div>
+    
+    <div class="panel">
+        <h3>Neural AI Telemetry</h3>
+        <div style="font-family: 'JetBrains Mono', monospace; font-size: 1.1rem; color: var(--neon-green); line-height: 2;">
+            <div>> True Baseline: <span id="tel-base" style="color: white; float: right;">CALIBRATING</span></div>
+            <div>> Room Variance: <span id="tel-var" style="color: white; float: right;">CALIBRATING</span></div>
+            <hr style="border: 0; border-bottom: 1px dashed rgba(255,255,255,0.1); margin: 10px 0;">
+            <div>> Active Drop: <span id="tel-drop" style="color: var(--alert-red); float: right; font-weight: bold;">0.0 dBm</span></div>
+            <div>> Turbulence: <span id="tel-tur" style="color: #ffaa00; float: right;">0.00 σ</span></div>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h3>Active Hostile Targets</h3>
+        <div id="tel-hosts-count" style="color: var(--neon-green); font-weight: bold; margin-bottom: 10px; font-family: 'JetBrains Mono', monospace;">Scanning Network...</div>
+        <div id="tel-hosts-list" style="font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; line-height: 1.8; white-space: pre-wrap; background: rgba(0,0,0,0.5); padding: 12px; border-radius: 8px; border-left: 2px solid var(--text-muted); color: #ccc;">Awaiting Ghost Protocol...</div>
+    </div>
+  </div>
+
+  <div class="panel" id="alerts-panel">
+    <h3 style="color: var(--alert-red); border-bottom-color: rgba(255,0,0,0.2);">🚨 Intelligence Alerts</h3>
+    <div id="alerts-feed"></div>
+  </div>
+</div>
+
+<script>
+let totalPackets = 0;
+const socket = io(); // Connect via WebSockets natively!
+
+// Define multi-node color palettes
+const node_colors = {
+    "NODE_ALPHA": { border: "#39ff14", bg: "rgba(57, 255, 20, 0.15)" },
+    "NODE_BETA": { border: "#ff00ff", bg: "rgba(255, 0, 255, 0.15)" },
+    "NODE_GAMMA": { border: "#00ffff", bg: "rgba(0, 255, 255, 0.15)" }
+};
+
+// Live 60FPS Chart.js Radar Initialization
+const ctx = document.getElementById('liveRadarChart').getContext('2d');
+const radarChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: Array(60).fill(''),
+        datasets: [] // Datasets are now dynamically generated when nodes connect!
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false, // Use zero-animation for raw hardware feed speed
+        scales: {
+            y: { min: -90, max: -30, grid: { color: '#222' }, ticks: { color: '#888' } },
+            x: { grid: { display: false } }
+        },
+        plugins: { legend: { display: false } }
+    }
+});
+
+// Ping dot animation sync
+function flashPing() {
+    let dot = document.getElementById('status-dot');
+    dot.classList.remove('active');
+    void dot.offsetWidth; // trigger reflow
+    dot.classList.add('active');
+}
+
+// Convert raw RSSI into human readable metrics
+function getQualityLevel(rssi) {
+    if(rssi >= -50) return { text: 'EXCELLENT', color: 'var(--neon-green)', percent: 100 };
+    if(rssi >= -65) return { text: 'GOOD', color: '#aaff00', percent: 80 };
+    if(rssi >= -75) return { text: 'FAIR', color: '#ffff00', percent: 60 };
+    if(rssi >= -85) return { text: 'WEAK', color: '#ffaa00', percent: 40 };
+    return { text: 'CRITICAL', color: 'var(--alert-red)', percent: 15 };
+}
+
+// Initial UI paint from Database
+async function bootstrap() {
+    try {
+        let res = await fetch('/data');
+        let pastData = await res.json();
+        totalPackets = pastData.length;
+        document.getElementById("stats").innerHTML = `TOTAL PACKETS: ${totalPackets}`;
+        
+        let container = document.getElementById("data-feed");
+        pastData.slice(-15).forEach(scan => {
+            let q = getQualityLevel(scan.rssi);
+            container.innerHTML = `
+            <div class="scan-item">
+                <div style="flex: 1;"><span class="ssid">${scan.ssid || 'HIDDEN_NETWORK'}</span></div>
+                <div style="flex: 2; margin: 0 15px;">
+                    <div style="height: 6px; width: 100%; background: #222; border-radius: 3px; overflow: hidden;">
+                        <div style="height: 100%; width: ${q.percent}%; background: ${q.color}; box-shadow: 0 0 8px ${q.color};"></div>
+                    </div>
+                </div>
+                <div style="width: 70px; text-align: right;">
+                    <span class="rssi" style="color: ${q.color}; background: none; padding: 0;">${scan.rssi} dBm</span>
+                </div>
+            </div>` + container.innerHTML;
+        });
+
+        if (pastData.length > 0) {
+            let lastRssi = pastData[pastData.length - 1].rssi;
+            let q = getQualityLevel(lastRssi);
+            document.getElementById("current-signal").innerText = `${lastRssi} dBm`;
+            document.getElementById("current-signal").style.color = q.color;
+            document.getElementById("signal-quality").innerText = `[ STATUS: ${q.text} ]`;
+            document.getElementById("signal-quality").style.color = q.color;
+        }
+    } catch(e) {}
+}
+
+// LEVEL 1: Instant WebSocket Listener
+socket.on('new_data', function(payload) {
+    flashPing();
+    
+    let node_id = payload.node_id || "NODE_ALPHA";
+
+    // Muli-Node Swarm Chart Injection
+    let dQuery = radarChart.data.datasets.findIndex(d => d.label === node_id);
+    if (dQuery === -1) {
+        let col = node_colors[node_id] || { border: "#fff", bg: "rgba(255,255,255,0.15)" };
+        radarChart.data.datasets.push({
+            label: node_id,
+            data: Array(60).fill(-100),
+            borderColor: col.border,
+            backgroundColor: col.bg,
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+            tension: 0.4
+        });
+        dQuery = radarChart.data.datasets.length - 1;
+    }
+
+    // Update Stats and UI
+    totalPackets++;
+    document.getElementById("stats").innerHTML = `TOTAL PACKETS: ${totalPackets}`;
+    
+    let q = getQualityLevel(payload.data.rssi);
+    let container = document.getElementById("data-feed");
+    let newItem = document.createElement('div');
+    newItem.className = "scan-item";
+    newItem.innerHTML = `
+        <div style="flex: 1;"><span class="ssid">${payload.data.ssid || 'HIDDEN_NETWORK'}</span></div>
+        <div style="flex: 2; margin: 0 15px;">
+            <div style="height: 6px; width: 100%; background: #222; border-radius: 3px; overflow: hidden;">
+                <div style="height: 100%; width: ${q.percent}%; background: ${q.color}; box-shadow: 0 0 8px ${q.color}; transition: width 0.2s ease;"></div>
+            </div>
+        </div>
+        <div style="width: 70px; text-align: right;">
+            <span class="rssi" style="color: ${q.color}; background: none; padding: 0;">${payload.data.rssi} dBm</span>
+        </div>
+    `;
+    // Prepend nicely
+    container.insertBefore(newItem, container.firstChild);
+    if(container.children.length > 20) container.removeChild(container.lastChild);
+
+    // Update Big Number
+    let signalEl = document.getElementById("current-signal");
+    let qualityEl = document.getElementById("signal-quality");
+    
+    signalEl.innerText = `${payload.data.rssi} dBm [${node_id}]`;
+    signalEl.style.color = q.color;
+    qualityEl.innerText = `[ STATUS: ${q.text} ]`;
+    qualityEl.style.color = q.color;
+
+    // LEVEL 5: Zonal Prediction Rendering & Chart Mutations
+    if (payload.prediction) {
+        let predEl = document.getElementById("zonal-prediction");
+        predEl.innerText = payload.prediction;
+        
+        let targetLine = radarChart.data.datasets[dQuery];
+
+        if (payload.prediction === "MAJOR INTERFERENCE") {
+            predEl.style.color = "var(--alert-red)";
+            predEl.style.textShadow = "0 0 15px rgba(255, 50, 50, 0.6)";
+            document.getElementById("prediction-panel").style.borderColor = "var(--alert-red)";
+            targetLine.borderColor = '#ff3333';
+            targetLine.backgroundColor = 'rgba(255, 50, 50, 0.15)';
+        } else if (payload.prediction === "MINOR ANOMALY") {
+            predEl.style.color = "#ffaa00"; // Orange
+            predEl.style.textShadow = "0 0 15px rgba(255, 170, 0, 0.6)";
+            document.getElementById("prediction-panel").style.borderColor = "#ffaa00";
+            targetLine.borderColor = '#ffaa00';
+            targetLine.backgroundColor = 'rgba(255, 170, 0, 0.15)';
+        } else if (payload.prediction === "CLEAR") {
+            let col = node_colors[node_id] || { border: "#39ff14", bg: "rgba(57, 255, 20, 0.15)" };
+            predEl.style.color = "var(--neon-green)";
+            predEl.style.textShadow = "0 0 10px rgba(57, 255, 20, 0.3)";
+            document.getElementById("prediction-panel").style.borderColor = "var(--border-color)";
+            targetLine.borderColor = col.border;
+            targetLine.backgroundColor = col.bg;
+        } else {
+            predEl.style.color = "var(--text-muted)";
+            predEl.style.textShadow = "none";
+        }
+    }
+
+    // LEVEL 6: Dashboard Saturation Binding
+    if (payload.telemetry) {
+        document.getElementById("tel-base").innerText = payload.telemetry.baseline;
+        document.getElementById("tel-var").innerText = payload.telemetry.variance;
+        document.getElementById("tel-drop").innerText = payload.telemetry.drop;
+        document.getElementById("tel-tur").innerText = payload.telemetry.turbulence;
+    }
+    
+    if (payload.hosts) {
+        document.getElementById("tel-hosts-count").innerText = `${payload.hosts_count} DEVICE(S) DETECTED`;
+        document.getElementById("tel-hosts-list").innerHTML = payload.hosts;
+    }
+
+    // Push live data directly into the 60FPS Javascript Chart
+    let currentRssi = payload.data.rssi;
+    radarChart.data.datasets[dQuery].data.push(currentRssi);
+    radarChart.data.datasets[dQuery].data.shift(); // Pop oldest data point
+    radarChart.update();
+
+    // LEVEL 3: Alert Trap Trigger
+    if (payload.alert) {
+        document.getElementById("alerts-panel").style.display = "block";
+        let alertsFeed = document.getElementById("alerts-feed");
+        let alertObj = document.createElement('div');
+        alertObj.className = "alert-item";
+        alertObj.innerText = `[${new Date().toLocaleTimeString()}] ${payload.alert}`;
+        alertsFeed.insertBefore(alertObj, alertsFeed.firstChild);
+    }
+});
+
+// Start
+bootstrap();
+</script>
+
+</body>
+</html>
